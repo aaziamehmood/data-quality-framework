@@ -1,0 +1,15 @@
+# Weights for the overall quality score. They are normalised over the dimensions a dataset uses.
+weights:
+  completeness: 0.25
+  validity: 0.25
+  consistency: 0.20
+  uniqueness: 0.15
+  referential: 0.15
+profile_sample_rows: 100000
+quarantine_samples_per_rule: 60
+stream:
+  dataset: nyc_taxi
+  source: data/raw/taxi/yellow_tripdata_2025-03.parquet
+  files: 12
+  rows_per_file: 40000
+  seconds_between_files: 3

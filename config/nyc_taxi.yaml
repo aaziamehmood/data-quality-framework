@@ -1,0 +1,54 @@
+name: nyc_taxi
+title: NYC Yellow Taxi Trips
+description: Yellow taxi trips in New York City, January and February 2025. March 2025 is used for streaming.
+owner: NYC Taxi and Limousine Commission
+source_url: https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page
+license: Public data published by the City of New York
+format: parquet
+files:
+  - data/raw/taxi/yellow_tripdata_2025-01.parquet
+  - data/raw/taxi/yellow_tripdata_2025-02.parquet
+references:
+  taxi_zones: {path: data/raw/reference/taxi_zone_lookup.csv, key: LocationID, type: int}
+columns:
+  - {name: vendor_id, source: VendorID, type: int, description: Provider of the trip record}
+  - {name: pickup_at, source: tpep_pickup_datetime, type: timestamp, description: Meter switched on}
+  - {name: dropoff_at, source: tpep_dropoff_datetime, type: timestamp, description: Meter switched off}
+  - {name: passenger_count, source: passenger_count, type: bigint, description: Passengers entered by the driver}
+  - {name: trip_distance, source: trip_distance, type: double, description: Trip distance in miles}
+  - {name: rate_code_id, source: RatecodeID, type: bigint, description: Rate in effect at the end of the trip}
+  - {name: store_and_fwd_flag, source: store_and_fwd_flag, type: string, description: Whether the record was held in vehicle memory}
+  - {name: pu_location_id, source: PULocationID, type: int, description: Pickup taxi zone}
+  - {name: do_location_id, source: DOLocationID, type: int, description: Drop-off taxi zone}
+  - {name: payment_type, source: payment_type, type: bigint, description: Payment method code}
+  - {name: fare_amount, source: fare_amount, type: double, description: Metered fare in USD}
+  - {name: extra, source: extra, type: double, description: Extras and surcharges}
+  - {name: mta_tax, source: mta_tax, type: double, description: MTA tax}
+  - {name: tip_amount, source: tip_amount, type: double, description: Card tips}
+  - {name: tolls_amount, source: tolls_amount, type: double, description: Tolls paid}
+  - {name: improvement_surcharge, source: improvement_surcharge, type: double, description: Improvement surcharge}
+  - {name: total_amount, source: total_amount, type: double, description: Total charged}
+  - {name: congestion_surcharge, source: congestion_surcharge, type: double, description: State congestion surcharge}
+  - {name: airport_fee, source: Airport_fee, type: double, description: Airport pickup fee}
+  - {name: cbd_congestion_fee, source: cbd_congestion_fee, type: double, description: MTA congestion zone fee}
+rules:
+  - {id: TX_C01, type: not_null, dimension: completeness, severity: error, columns: [pickup_at], description: Pickup time is present}
+  - {id: TX_C02, type: not_null, dimension: completeness, severity: error, columns: [dropoff_at], description: Drop-off time is present}
+  - {id: TX_C03, type: not_null, dimension: completeness, severity: error, columns: [pu_location_id], description: Pickup zone is present}
+  - {id: TX_C04, type: not_null, dimension: completeness, severity: error, columns: [do_location_id], description: Drop-off zone is present}
+  - {id: TX_C05, type: not_null, dimension: completeness, severity: warning, columns: [passenger_count], description: Passenger count is present}
+  - {id: TX_C06, type: not_null, dimension: completeness, severity: warning, columns: [rate_code_id], description: Rate code is present}
+  - {id: TX_V01, type: expr, dimension: validity, severity: error, columns: [trip_distance], expr: "trip_distance > 0 AND trip_distance <= 200", description: Distance is above 0 and at most 200 miles}
+  - {id: TX_V02, type: expr, dimension: validity, severity: error, columns: [fare_amount], expr: "fare_amount >= 0 AND fare_amount <= 1000", description: Fare is between 0 and 1000 USD}
+  - {id: TX_V03, type: expr, dimension: validity, severity: error, columns: [total_amount], expr: "total_amount >= 0 AND total_amount <= 1500", description: Total is between 0 and 1500 USD}
+  - {id: TX_V04, type: expr, dimension: validity, severity: warning, columns: [passenger_count], expr: "passenger_count BETWEEN 1 AND 6", description: Passenger count is between 1 and 6}
+  - {id: TX_V05, type: expr, dimension: validity, severity: warning, columns: [rate_code_id], expr: "rate_code_id BETWEEN 1 AND 6", description: Rate code is a known code from 1 to 6}
+  - {id: TX_V06, type: expr, dimension: validity, severity: error, columns: [payment_type], expr: "payment_type BETWEEN 0 AND 6", description: Payment type is a known code from 0 to 6}
+  - {id: TX_S01, type: expr, dimension: consistency, severity: error, columns: [pickup_at, dropoff_at], expr: "dropoff_at > pickup_at", description: Drop-off is after pickup}
+  - {id: TX_S02, type: expr, dimension: consistency, severity: error, columns: [pickup_at, dropoff_at], expr: "unix_timestamp(dropoff_at) - unix_timestamp(pickup_at) <= 21600", description: Trip lasts at most 6 hours}
+  - {id: TX_S03, type: expr, dimension: consistency, severity: error, columns: [pickup_at], expr: "date_format(pickup_at, 'yyyy-MM') = regexp_extract(_source_file, '[0-9]{4}-[0-9]{2}', 0)", description: Pickup falls in the month of its source file}
+  - {id: TX_S04, type: expr, dimension: consistency, severity: error, columns: [trip_distance, pickup_at, dropoff_at], when: "dropoff_at > pickup_at", expr: "trip_distance / ((unix_timestamp(dropoff_at) - unix_timestamp(pickup_at)) / 3600.0) <= 100", description: Average speed is at most 100 mph}
+  - {id: TX_U01, type: unique, dimension: uniqueness, severity: error, columns: [vendor_id, pickup_at, dropoff_at, passenger_count, trip_distance, pu_location_id, do_location_id, payment_type, fare_amount, total_amount], description: Trip is not an exact repeat of an earlier record}
+  - {id: TX_R01, type: reference, dimension: referential, severity: error, columns: [pu_location_id], reference: taxi_zones, description: Pickup zone exists in the official zone table}
+  - {id: TX_R02, type: reference, dimension: referential, severity: error, columns: [do_location_id], reference: taxi_zones, description: Drop-off zone exists in the official zone table}
+  - {id: TX_R03, type: expr, dimension: referential, severity: warning, columns: [pu_location_id, do_location_id], expr: "pu_location_id <> 264 AND do_location_id <> 264", description: Neither zone is the Unknown placeholder 264}

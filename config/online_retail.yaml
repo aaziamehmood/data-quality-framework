@@ -1,0 +1,38 @@
+name: online_retail
+title: UCI Online Retail II
+description: Invoice lines of a UK online gift retailer, December 2009 to December 2011.
+owner: UCI Machine Learning Repository
+source_url: https://archive.ics.uci.edu/dataset/502/online+retail+ii
+license: CC BY 4.0
+format: csv
+files:
+  - data/raw/retail/online_retail_2009_2010.csv
+  - data/raw/retail/online_retail_2010_2011.csv
+references:
+  countries: {path: config/reference/countries.csv, key: country, type: string}
+  purchases: {sql: "SELECT DISTINCT customer_id, stock_code FROM bronze WHERE quantity > 0 AND customer_id IS NOT NULL", keys: [customer_id, stock_code]}
+columns:
+  - {name: invoice, source: Invoice, type: string, description: Invoice number. A leading C marks a cancellation}
+  - {name: stock_code, source: StockCode, type: string, description: Product code}
+  - {name: description, source: Description, type: string, description: Product name}
+  - {name: quantity, source: Quantity, type: int, description: Units on the line}
+  - {name: invoice_at, source: InvoiceDate, type: timestamp, description: Invoice time}
+  - {name: price, source: Price, type: double, description: Unit price in GBP}
+  - {name: customer_id, source: Customer ID, type: int, description: Customer number}
+  - {name: country, source: Country, type: string, description: Customer country}
+rules:
+  - {id: RT_C01, type: not_null, dimension: completeness, severity: error, columns: [invoice], description: Invoice number is present}
+  - {id: RT_C02, type: not_null, dimension: completeness, severity: error, columns: [stock_code], description: Stock code is present}
+  - {id: RT_C03, type: not_null, dimension: completeness, severity: error, columns: [invoice_at], description: Invoice time is present}
+  - {id: RT_C04, type: not_null, dimension: completeness, severity: error, columns: [customer_id], description: Customer ID is present}
+  - {id: RT_C05, type: not_null, dimension: completeness, severity: warning, columns: [description], description: Product description is present}
+  - {id: RT_V01, type: expr, dimension: validity, severity: error, columns: [price], expr: "price > 0 AND price <= 10000", description: Unit price is above 0 and at most 10000 GBP}
+  - {id: RT_V02, type: expr, dimension: validity, severity: error, columns: [quantity], expr: "quantity <> 0 AND abs(quantity) <= 10000", description: Quantity is not zero and at most 10000 units}
+  - {id: RT_V03, type: expr, dimension: validity, severity: error, columns: [invoice], expr: "invoice RLIKE '^C?[0-9]{6}$'", description: Invoice is six digits with an optional leading C}
+  - {id: RT_V04, type: expr, dimension: validity, severity: warning, columns: [stock_code], expr: "stock_code RLIKE '^[0-9]{5}[A-Za-z]{0,2}$'", description: Stock code looks like a product and not a fee or adjustment}
+  - {id: RT_S01, type: expr, dimension: consistency, severity: error, columns: [invoice, quantity], when: "invoice LIKE 'C%'", expr: "quantity < 0", description: Cancellation lines have a negative quantity}
+  - {id: RT_S02, type: expr, dimension: consistency, severity: error, columns: [invoice, quantity], when: "invoice NOT LIKE 'C%'", expr: "quantity > 0", description: Sales lines have a positive quantity}
+  - {id: RT_S03, type: expr, dimension: consistency, severity: error, columns: [invoice_at], expr: "invoice_at >= '2009-12-01' AND invoice_at < '2011-12-10'", description: Invoice time is inside the published period}
+  - {id: RT_U01, type: unique, dimension: uniqueness, severity: error, columns: [invoice, stock_code, description, quantity, invoice_at, price, customer_id, country], description: Line is not an exact repeat of an earlier line}
+  - {id: RT_R01, type: reference, dimension: referential, severity: error, columns: [country], reference: countries, description: Country exists in the reference list}
+  - {id: RT_R02, type: reference, dimension: referential, severity: warning, columns: [customer_id, stock_code], reference: purchases, when: "invoice LIKE 'C%'", description: Cancelled product was bought by the same customer in this dataset}

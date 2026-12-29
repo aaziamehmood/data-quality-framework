@@ -1,0 +1,11 @@
+.venv/
+.cache/
+data/
+web/node_modules/
+__pycache__/
+.pytest_cache/
+
+submission/
+docs/Viva_Guide.pdf
+docs/Viva_Guide.html
+scripts/make_guide.py
